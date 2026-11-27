@@ -21,6 +21,7 @@ function checkStandaloneMode(): boolean {
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
+  const [isOfflineReady, setIsOfflineReady] = useState<boolean>(false);
   const [isInstalled, setIsInstalled] = useState<boolean>(() => {
     if (checkStandaloneMode()) return true;
     try {
@@ -32,6 +33,20 @@ export function usePWAInstall() {
   const [isIOS, setIsIOS] = useState<boolean>(false);
 
   useEffect(() => {
+    const syncOfflineReadyState = async () => {
+      if (!('serviceWorker' in navigator)) return;
+
+      try {
+        // The worker becomes active only after its precache install completes.
+        await navigator.serviceWorker.ready;
+        setIsOfflineReady(true);
+      } catch {
+        // Keep installation unavailable if the offline cache could not be prepared.
+      }
+    };
+
+    void syncOfflineReadyState();
+
     const syncInstalledState = async () => {
       if (checkStandaloneMode()) {
         setIsInstalled(true);
@@ -100,7 +115,7 @@ export function usePWAInstall() {
   const promptInstall = useCallback(async (): Promise<
     'accepted' | 'dismissed' | 'unavailable'
   > => {
-    if (!deferredPrompt) return 'unavailable';
+    if (!deferredPrompt || !isOfflineReady) return 'unavailable';
     await deferredPrompt.prompt();
     const { outcome } = await deferredPrompt.userChoice;
     if (outcome === 'accepted') {
@@ -113,10 +128,10 @@ export function usePWAInstall() {
     }
     setDeferredPrompt(null);
     return outcome;
-  }, [deferredPrompt]);
+  }, [deferredPrompt, isOfflineReady]);
 
   return {
-    canNativeInstall: Boolean(deferredPrompt),
+    canNativeInstall: Boolean(deferredPrompt && isOfflineReady),
     isInstalled,
     isIOS,
     promptInstall,
